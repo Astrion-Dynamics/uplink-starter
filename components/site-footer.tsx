@@ -1,10 +1,14 @@
 import Link from 'next/link';
 import { getBusinessInfo, getLegalPages } from '@/lib/site';
+import { getUplinkJson } from '@/lib/uplink-backup';
 import { CookieSettingsLink } from '@/lib/uplink-consent';
+import UplinkPoweredBy from '@/lib/uplink-credit';
 
 // Contact details and social links from Uplink → Business info, legal pages
 // from Uplink → Legal, and the cookie banner's settings link. Uplink builds
 // every link (tel:, mailto:, maps, profiles): render href, never build one.
+// <UplinkPoweredBy /> is the "Powered by Uplink" credit the Free plan requires;
+// Uplink decides whether it shows, so leave it here.
 export async function SiteFooter() {
   const [business, legal] = await Promise.all([getBusinessInfo(), getLegalPages()]);
 
@@ -61,11 +65,14 @@ export async function SiteFooter() {
             </li>
           </ul>
         </nav>
-        {business?.name ? (
-          <p>
-            © {new Date().getFullYear()} {business.legal_name ?? business.name}
-          </p>
-        ) : null}
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+          {business?.name ? (
+            <p>
+              © {new Date().getFullYear()} {business.legal_name ?? business.name}
+            </p>
+          ) : null}
+          <UplinkPoweredBy load={getUplinkJson} className="hover:text-text" />
+        </div>
       </div>
     </footer>
   );

@@ -23,6 +23,9 @@ what the site still needs and what to do next.
   register the page in Uplink (`register_pages`).
 - **Nothing goes live by accident.** What you create in Uplink starts as a draft; the person publishes it.
   Never write legal text: the business provides it (Uplink → Legal).
+- **Keep `<UplinkPoweredBy />` in the footer** (`lib/uplink-credit.tsx`, in `components/site-footer.tsx`).
+  It is the "Powered by Uplink" credit that Uplink's Free plan requires, visible and linking to `/uplink`.
+  Never remove, hide or restyle it out of sight; Uplink decides whether it shows, and a paid plan can turn it off.
 - **Pages go in `app/(site)/`** so they get the header and footer. `app/uplink/` is the Uplink studio: leave it
   as it is.
 - Files that start "written by the Uplink installer" are managed by Uplink. Do not edit them; ask Uplink for a
