@@ -6,7 +6,7 @@ import { UplinkFormClient, type UplinkFormData, type UplinkFormField } from './u
 /**
  * lib/uplink-form.tsx — written by the Uplink installer.
  *
- * A form set up in Uplink → Workspace → Forms, on any page:
+ * A form set up in Uplink → Content → Forms, on any page:
  *
  *   import UplinkForm from '@/lib/uplink-form';
  *   <UplinkForm form="contact" />
@@ -21,7 +21,7 @@ import { UplinkFormClient, type UplinkFormData, type UplinkFormField } from './u
  * When the form is set to send visitors on (a payment link), they go there
  * once it is sent. Uplink keeps no copy of what
  * was sent: only how often the form was seen, started and sent, which Uplink →
- * Workspace → Traffic shows. Submissions go through this site's own
+ * Visitors → Traffic shows. Submissions go through this site's own
  * app/api/uplink-forms/route.ts, which adds the site key on the server.
  *
  * It matches the site's Uplink theme (colours, radius, fonts) through the

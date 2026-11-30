@@ -1,13 +1,13 @@
 import { getUplinkJson } from '../../lib/uplink';
 
 // app/favicon.ico/route.ts — written by the Uplink installer. The favicon from
-// Uplink → Workspace → Business Info, at the address browsers, Google and
+// Uplink → Your business → Business info, at the address browsers, Google and
 // Vercel look for first. A <link rel="icon"> alone is not enough: the Vercel
 // dashboard and many crawlers only ever ask for /favicon.ico, and Google
 // shows a grey globe when that address has nothing. Sent as a PNG inside an
 // .ico, the one format every reader of /favicon.ico understands. Revalidated
-// with Business Info (the uplink:business-info tag); not found when Business
-// Info has no favicon.
+// with Business info (the uplink:business-info tag); not found when Business
+// info has no favicon.
 
 export const revalidate = 3600;
 
@@ -18,7 +18,7 @@ function notFound() {
   return new Response('Not found', { status: 404, headers: { 'Cache-Control': 'no-store' } });
 }
 
-/** The asset's id and version, from the URL Business Info gives for it. */
+/** The asset's id and version, from the URL Business info gives for it. */
 function source(imageUrl: string | null | undefined): { id: string; version: string } | null {
   if (!imageUrl) return null;
   let parsed: URL;

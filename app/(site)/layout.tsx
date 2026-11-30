@@ -6,7 +6,7 @@ import { getUplinkJson } from '@/lib/uplink-backup';
 
 // Every visitor-facing page lives in this (site) group, so the header and
 // footer wrap them and not the /uplink studio page. The announcement bar
-// (Uplink → Workspace → Announcements) comes first, above the header, and
+// (Uplink → Content → Announcements) comes first, above the header, and
 // renders nothing until one is switched on.
 export default function SiteLayout({ children }: { children: ReactNode }) {
   return (

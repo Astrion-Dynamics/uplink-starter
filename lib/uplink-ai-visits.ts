@@ -8,7 +8,7 @@
  * Uplink which page an AI tool fetched, after the page is answered, and does
  * nothing at all for anyone else. It sends the path and the user agent, never
  * a query string, cookie or IP address. Uplink counts it only while Uplink
- * Analytics is on (Uplink → Integrations) and shows it in Workspace → Traffic.
+ * Analytics is on (Uplink → Integrations) and shows it in Visitors → Traffic.
  *
  *   import type { NextFetchEvent, NextRequest } from 'next/server';
  *   import { reportAiVisit } from './lib/uplink-ai-visits';

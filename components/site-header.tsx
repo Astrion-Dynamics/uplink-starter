@@ -4,7 +4,7 @@ import { UplinkImage } from '@/lib/uplink-image';
 
 const LOGO_HEIGHT = 40;
 
-// The logo, name and call to action come from Uplink → Business Info. Never
+// The logo, name and call to action come from Uplink → Business info. Never
 // add a logo file or a phone number here: change it in Uplink.
 export async function SiteHeader() {
   const business = await getBusinessInfo();

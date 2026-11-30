@@ -5,7 +5,7 @@ import UplinkThemePreview from './uplink-theme-preview';
 /**
  * lib/uplink-theme.tsx — written by the Uplink installer.
  *
- * Puts the theme set in Uplink → Workspace → Theme on every page: the colours,
+ * Puts the theme set in Uplink → Your site → Theme on every page: the colours,
  * fonts, text sizes and spacing as --uplink-* CSS variables, the font files
  * (served from this site's own domain by app/api/uplink-fonts/[file]/route.ts)
  * and at most two font preloads. Render it once, in the root layout's <head>:

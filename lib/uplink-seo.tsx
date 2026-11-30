@@ -7,7 +7,7 @@ import { getUplinkJson } from './uplink';
  * lib/uplink-seo.tsx — written by the Uplink installer.
  *
  * Search & sharing: how each page appears in search results, AI answers and
- * share cards, set in Uplink → Workspace → Search & sharing (often by an
+ * share cards, set in Uplink → Your business → Search & sharing (often by an
  * agent). Uplink builds everything — the title with the site name, the
  * description, Open Graph and X cards, schema.org JSON-LD, the questions a
  * page answers — so a page never hard-codes its metadata:

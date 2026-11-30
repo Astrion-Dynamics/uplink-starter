@@ -8,7 +8,7 @@ export function generateMetadata(): Promise<Metadata> {
 }
 
 // The home page. It starts with the business's name, tagline and call to
-// action from Uplink → Business Info. Build the rest from Uplink content
+// action from Uplink → Business info. Build the rest from Uplink content
 // (lists of sections, services, team …) — never from text written here.
 export default async function HomePage() {
   const business = await getBusinessInfo();

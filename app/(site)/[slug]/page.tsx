@@ -6,7 +6,7 @@ import { UplinkPageQA, UplinkPageSeo, uplinkMetadata } from '@/lib/uplink-seo';
 
 type Params = { params: Promise<{ slug: string }> };
 
-// Legal pages (Uplink → Workspace → Legal) at /{slug} — /terms-of-service,
+// Legal pages (Uplink → Your business → Legal) at /{slug} — /terms-of-service,
 // /privacy-policy — which is where Search & sharing lists them. Uplink never
 // writes legal text: the business provides it, and it is shown exactly as
 // published. Any other slug is a 404 until a page is built for it.

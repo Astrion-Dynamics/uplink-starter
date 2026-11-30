@@ -8,7 +8,7 @@ what the site still needs and what to do next.
 ## Rules
 
 - **Never hard-code what Uplink holds.** The business name, logo, favicon, phone, email, address, call to
-  action and social links come from Business Info (`lib/site.ts` → `getBusinessInfo()`). Colours, fonts,
+  action and social links come from Business info (`lib/site.ts` → `getBusinessInfo()`). Colours, fonts,
   text sizes and spacing come from the theme: use the classes listed at the top of `app/uplink-theme.css`
   (`bg-primary`, `text-text`, `font-heading`, `text-h1`, `px-gutter`, `max-w-site` …), never a hex
   value, a Tailwind palette colour or a Google Fonts link. To change any of them, change it in Uplink.

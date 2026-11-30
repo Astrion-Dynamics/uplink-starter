@@ -64,7 +64,7 @@ const UPLINK_IMAGE_PATH = /\/api\/v1\/media\/([0-9a-f-]{36})\/image$/i;
  * The favicon's address: /favicon.ico (app/favicon.ico/route.ts), where the
  * Vercel dashboard and Google look for it, with its media id and version so a
  * browser fetches a new one when it changes in Uplink (and the Uplink Score can
- * tell it is the Business Info favicon). A backed-up copy is linked as is.
+ * tell it is the Business info favicon). A backed-up copy is linked as is.
  */
 export function faviconHref(asset: UplinkImageAsset): string | null {
   const candidate = asset.image_url ?? asset.url;

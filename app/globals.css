@@ -2,7 +2,7 @@
 @import "./uplink-theme.css";
 
 /*
- * The look comes from Uplink → Workspace → Theme. Use the theme's classes
+ * The look comes from Uplink → Your site → Theme. Use the theme's classes
  * (bg-primary, text-text, font-heading, text-h1, px-gutter, max-w-site …, listed
  * at the top of uplink-theme.css) and never a hard-coded colour or font, so a
  * change in Uplink reaches every page without a deploy.

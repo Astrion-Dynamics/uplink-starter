@@ -5,7 +5,7 @@ import { UplinkAnnouncementClient, type UplinkAnnouncementData } from './uplink-
 /**
  * lib/uplink-announcement.tsx — written by the Uplink installer.
  *
- * The announcement bar set up in Uplink → Workspace → Announcements ("Survey
+ * The announcement bar set up in Uplink → Content → Announcements ("Survey
  * closes November 30. Have your say →"). Put it once, as the FIRST thing in
  * <body> in the root layout (before the site header):
  *

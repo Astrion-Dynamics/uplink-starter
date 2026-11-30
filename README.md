@@ -15,7 +15,7 @@ Uplink walks you through each step on its **Launch** page. In short:
    Uplink's address is built in; set `UPLINK_HOST` only to point the site at a different Uplink.
 
    Then **Redeploy** (Deployments → the latest one → ⋯ → Redeploy): Vercel reads these when it builds.
-4. **Turn on instant updates.** In Uplink → **API Keys → Webhooks → Connect**, copy the secret it shows into
+4. **Turn on instant updates.** In Uplink → **Developer → API keys → Webhooks → Connect**, copy the secret it shows into
    Vercel as `UPLINK_WEBHOOK_SECRET`, and redeploy once more.
 
 ## Editing your site

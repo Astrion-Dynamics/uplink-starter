@@ -5,7 +5,7 @@ import { getUplinkJson } from './uplink';
 /**
  * lib/uplink-reviews.tsx — written by the Uplink installer.
  *
- * What customers said, from Uplink → Workspace → Reviews, on any page:
+ * What customers said, from Uplink → Content → Reviews, on any page:
  *
  *   import UplinkReviews from '@/lib/uplink-reviews';
  *   <UplinkReviews />                    // every approved review, featured first

@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { getBusinessInfo, getLegalPages } from '@/lib/site';
 import { CookieSettingsLink } from '@/lib/uplink-consent';
 
-// Contact details and social links from Uplink → Business Info, legal pages
+// Contact details and social links from Uplink → Business info, legal pages
 // from Uplink → Legal, and the cookie banner's settings link. Uplink builds
 // every link (tel:, mailto:, maps, profiles): render href, never build one.
 export async function SiteFooter() {

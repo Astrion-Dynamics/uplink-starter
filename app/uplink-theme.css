@@ -1,7 +1,7 @@
 /*
  * app/uplink-theme.css — written by the Uplink installer.
  *
- * Maps Tailwind v4 utilities onto the theme set in Uplink → Workspace → Theme,
+ * Maps Tailwind v4 utilities onto the theme set in Uplink → Your site → Theme,
  * whose values <UplinkTheme /> puts on every page as --uplink-* variables:
  *
  *   bg-primary text-on-primary hover:bg-primary-hover bg-primary-subtle
