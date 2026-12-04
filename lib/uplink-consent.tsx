@@ -21,6 +21,13 @@ import 'vanilla-cookieconsent/dist/cookieconsent.css';
  *   • Google tags follow Consent Mode on their own; this file sends the
  *     consent update. Every other tag marked requires_consent loads only once
  *     its category is granted. An unknown consent adapter means "not granted".
+ *   • A visitor the banner does not ask (Uplink → Integrations → Who is asked)
+ *     is told instead: a small notice names the purposes and companies, links
+ *     Cookie settings, and its Close records nothing. It shows again when the
+ *     purposes or companies change. Global Privacy Control (GPC) counts as
+ *     "no" to analytics and marketing for such a visitor, with no notice.
+ *   • Switching a category off takes effect at once: its cookies are erased
+ *     and the page reloads without its tags.
  *   • Nothing loads on /uplink — the studio is not site traffic.
  *   • The Uplink credit, when Uplink sends one, is one console message for
  *     developers who open the browser's tools. Nothing a visitor sees.
@@ -66,6 +73,18 @@ interface UplinkBanner {
   text: Record<'title' | 'description' | 'accept_all' | 'reject_all' | 'choose' | 'save', string>;
   links: { privacy_policy: string | null; cookie_policy: string | null };
   categories: BannerCategory[];
+  /** What a visitor who is not asked is told. Absent from older answers. */
+  notice?: BannerNotice | null;
+}
+
+/** Shown as before + a Cookie settings button + after, with Close. */
+interface BannerNotice {
+  key: string;
+  label: string;
+  before: string;
+  link: string;
+  after: string;
+  close: string;
 }
 
 interface IntegrationEntry {
@@ -183,6 +202,137 @@ function injectAll(scripts: IntegrationScript[]) {
 
 type Granted = Record<ConsentCategory, boolean>;
 const EVERYTHING_GRANTED: Granted = { necessary: true, analytics: true, marketing: true, functional: true };
+/** Global Privacy Control, for a visitor the banner does not ask: no analytics, no marketing. */
+const GPC_GRANTED: Granted = { necessary: true, analytics: false, marketing: false, functional: true };
+
+/** Whether the browser sends Global Privacy Control (navigator.globalPrivacyControl). */
+export function globalPrivacyControl(): boolean {
+  try {
+    return (navigator as Navigator & { globalPrivacyControl?: unknown }).globalPrivacyControl === true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The categories a visitor accepted, read straight from CookieConsent's cookie
+ * whatever its revision, or null without one. A visitor who is not asked keeps
+ * an earlier choice even after the banner's revision changes: an opt-out must
+ * stay an opt-out.
+ */
+export function storedChoice(cookieHeader: string): Granted | null {
+  for (const part of cookieHeader.split(';')) {
+    const index = part.indexOf('=');
+    if (index < 0 || part.slice(0, index).trim() !== 'cc_cookie') continue;
+    try {
+      const value = JSON.parse(decodeURIComponent(part.slice(index + 1).trim()));
+      if (!isRecord(value) || !Array.isArray(value.categories)) return null;
+      const accepted = value.categories as unknown[];
+      return {
+        necessary: true,
+        analytics: accepted.includes('analytics'),
+        marketing: accepted.includes('marketing'),
+        functional: accepted.includes('functional'),
+      };
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+// ── Withdrawal: a category switched off takes its cookies with it ──────────
+
+/** A cookie name from the catalog as a matcher: "_ga_*" matches any name that starts "_ga_". */
+function cookieMatcher(name: string): (candidate: string) => boolean {
+  const star = name.indexOf('*');
+  if (star < 0) return (candidate) => candidate === name;
+  const prefix = name.slice(0, star);
+  return (candidate) => candidate.startsWith(prefix);
+}
+
+/** This host and every parent domain a tag may have set its cookies on (www.a.example → a.example, example). */
+export function cookieDomains(hostname: string): string[] {
+  const labels = hostname.split('.');
+  const domains = [hostname];
+  for (let i = 1; i < labels.length - 1; i++) domains.push(labels.slice(i).join('.'));
+  return domains;
+}
+
+/** Erases the listed categories' cookies, on this host and its parent domains. */
+export function eraseCategoryCookies(banner: Pick<UplinkBanner, 'categories'>, categories: ConsentCategory[]) {
+  const matchers = banner.categories
+    .filter((category) => categories.includes(category.key) && !category.read_only)
+    .flatMap((category) => category.services.flatMap((service) => service.cookies.map((cookie) => cookieMatcher(cookie.name))));
+  if (matchers.length === 0) return;
+  const names = document.cookie
+    .split(';')
+    .map((part) => part.split('=')[0].trim())
+    .filter((name) => name && matchers.some((matches) => matches(name)));
+  const expire = '=; Max-Age=0; path=/';
+  for (const name of names) {
+    document.cookie = name + expire;
+    for (const domain of cookieDomains(location.hostname)) {
+      document.cookie = name + expire + '; domain=' + domain;
+      document.cookie = name + expire + '; domain=.' + domain;
+    }
+  }
+}
+
+/** The categories on before and off now. */
+export function withdrawnCategories(before: Granted | null, now: Granted): ConsentCategory[] {
+  if (!before) return [];
+  return CATEGORIES.filter((category) => category !== 'necessary' && before[category] && !now[category]);
+}
+
+// ── The opt-out notice, shared with the component that draws it ─────────────
+
+interface NoticeState {
+  notice: BannerNotice;
+  theme: UplinkBanner['theme'];
+  position: UplinkBanner['position'];
+}
+
+const NOTICE_KEY = 'uplink-cookie-notice';
+let noticeState: NoticeState | null = null;
+const noticeListeners = new Set<() => void>();
+function setNotice(next: NoticeState | null) {
+  noticeState = next;
+  noticeListeners.forEach((listener) => listener());
+}
+
+/** Whether this browser already closed a notice that named exactly this. */
+function noticeSeen(key: string): boolean {
+  try {
+    return localStorage.getItem(NOTICE_KEY) === key;
+  } catch {
+    return false;
+  }
+}
+
+/** Hides the notice and remembers what it named. This is not a consent record. */
+function dismissNotice() {
+  if (!noticeState) return;
+  try {
+    localStorage.setItem(NOTICE_KEY, noticeState.notice.key);
+  } catch {
+    // Not remembered: it shows again on the next page.
+  }
+  setNotice(null);
+}
+
+const TEXT_LIMIT = 600;
+
+/** The notice, only when every part of it is plain, short text. */
+export function parseNotice(value: unknown): BannerNotice | null {
+  if (!isRecord(value)) return null;
+  const { key, label, before, link, after, close } = value;
+  if (typeof key !== 'string' || !/^[a-z0-9]{1,16}$/.test(key)) return null;
+  const parts = [label, before, link, after, close];
+  if (!parts.every((part) => typeof part === 'string' && part.length <= TEXT_LIMIT)) return null;
+  if (!label || !link || !close) return null;
+  return { key, label, before, link, after, close } as BannerNotice;
+}
 
 type Adapter = {
   /** Calls back now (if known) and on every change. */
@@ -309,6 +459,8 @@ export function cookieConsentConfig(
   onChange: () => void,
   rejectOnFirstLayer = false,
   autoShow = true,
+  // A visitor who is not asked: what is on for them, so Cookie settings opens showing it.
+  preselected: ConsentCategory[] = [],
 ): CookieConsentConfig {
   const text = banner.text;
   // Uplink sends the policy paths only when the banner is set to link them.
@@ -324,7 +476,9 @@ export function cookieConsentConfig(
   const categories: Record<string, { enabled?: boolean; readOnly?: boolean }> = {};
   for (const category of banner.categories) {
     if (!CATEGORIES.includes(category.key)) continue;
-    categories[category.key] = category.read_only ? { enabled: true, readOnly: true } : {};
+    categories[category.key] = category.read_only
+      ? { enabled: true, readOnly: true }
+      : preselected.includes(category.key) ? { enabled: true } : {};
   }
   return {
     revision: Number.isInteger(banner.revision) ? banner.revision : 0,
@@ -481,12 +635,34 @@ function bannerColourStyle(banner: UplinkBanner): string {
 function uplinkAdapter(banner: UplinkBanner): Adapter {
   let listener: ((granted: Granted) => void) | null = null;
   let api: typeof import('vanilla-cookieconsent') | null = null;
+  // What the tags on this page were last allowed to do.
+  let current: Granted | null = null;
   const read = (): Granted => ({
     necessary: true,
     analytics: !!api?.acceptedCategory('analytics'),
     marketing: !!api?.acceptedCategory('marketing'),
     functional: !!api?.acceptedCategory('functional'),
   });
+  // Only a category the banner offers can be withdrawn: the others have no tags.
+  const offered = banner.categories.filter((category) => !category.read_only).map((category) => category.key);
+  const emit = (granted: Granted) => {
+    const withdrawn = withdrawnCategories(current, granted).filter((category) => offered.includes(category));
+    current = granted;
+    listener?.(granted);
+    if (withdrawn.length > 0) {
+      // A tag already running keeps going until the page goes: clear its
+      // cookies and reload once, so it is gone now, not on the next visit.
+      eraseCategoryCookies(banner, withdrawn);
+      // Site code that keeps its own state about a tag can listen for this.
+      window.dispatchEvent(new CustomEvent('uplink:consent-withdrawn', { detail: { categories: withdrawn } }));
+      location.reload();
+    }
+  };
+  // A choice the visitor saved: it replaces any notice.
+  const onChoice = () => {
+    emit(read());
+    dismissNotice();
+  };
   return {
     watch(onChange) {
       listener = onChange;
@@ -505,13 +681,24 @@ function uplinkAdapter(banner: UplinkBanner): Adapter {
         if (banner.theme === 'dark') document.documentElement.classList.add('cc--darkmode');
         return visitorPlace().then((place) => {
           const asks = bannerAsks(banner, place);
-          CookieConsent.run(
-            cookieConsentConfig(banner, () => listener?.(read()), rejectOnFirstLayer(banner, place), asks),
-          );
-          // A choice the visitor made wins. Without one, a visitor the banner
-          // does not ask counts as having accepted (the show setting in Uplink).
-          if (CookieConsent.validConsent()) listener?.(read());
-          else if (!asks) listener?.(EVERYTHING_GRANTED);
+          // A visitor the banner does not ask (opt-out): an earlier choice of
+          // theirs, else no to analytics and marketing under GPC, else on.
+          const stored = asks ? null : storedChoice(document.cookie);
+          const gpc = !asks && !stored && globalPrivacyControl();
+          const told = asks ? null : (stored ?? (gpc ? GPC_GRANTED : EVERYTHING_GRANTED));
+          const on = told ? CATEGORIES.filter((category) => told[category]) : [];
+          CookieConsent.run(cookieConsentConfig(banner, onChoice, rejectOnFirstLayer(banner, place), asks, on));
+          if (CookieConsent.validConsent()) {
+            emit(read());
+          } else if (told) {
+            emit(told);
+            // Told, not asked: name what runs and how to turn it off. Not under
+            // GPC (nothing to turn off), and not once they have chosen.
+            const notice = parseNotice(banner.notice);
+            if (notice && !stored && !gpc && !noticeSeen(notice.key)) {
+              setNotice({ notice, theme: banner.theme, position: banner.position });
+            }
+          }
         });
       });
     },
@@ -611,8 +798,112 @@ function logCredit(credit: UplinkCredit) {
   );
 }
 
+const VISUALLY_HIDDEN = {
+  position: 'absolute',
+  width: 1,
+  height: 1,
+  padding: 0,
+  margin: -1,
+  overflow: 'hidden',
+  clip: 'rect(0, 0, 0, 0)',
+  whiteSpace: 'nowrap',
+  border: 0,
+} as const;
+
+/** The notice's colours: the site's own theme, or the banner's light or dark look. */
+function noticeColours(theme: UplinkBanner['theme']) {
+  if (theme === 'site') {
+    return {
+      background: 'var(--uplink-color-background, #ffffff)',
+      color: 'var(--uplink-color-text, #111111)',
+      border: '1px solid var(--uplink-color-border, rgba(0,0,0,0.15))',
+      fontFamily: 'var(--uplink-font-body, inherit)',
+    };
+  }
+  // Light and dark use the banner's own font (CookieConsent's), so the two look like one thing.
+  const font = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
+  if (theme === 'dark') {
+    return { background: '#1f2937', color: '#f9fafb', border: '1px solid rgba(255,255,255,0.2)', fontFamily: font };
+  }
+  return { background: '#ffffff', color: '#111111', border: '1px solid rgba(0,0,0,0.15)', fontFamily: font };
+}
+
+/**
+ * The opt-out notice. A labelled region, not a dialog: it never takes focus or
+ * blocks the page. Cookie settings opens the choices; Close hides it and
+ * records nothing.
+ */
+function ConsentNotice({ state }: { state: NoticeState }) {
+  const { notice, theme, position } = state;
+  const colours = noticeColours(theme);
+  const box = position === 'bottom-left' || position === 'bottom-right';
+  return (
+    <section
+      aria-label={notice.label}
+      data-uplink-cookie-notice=""
+      style={{
+        position: 'fixed',
+        zIndex: 2147483000,
+        bottom: box ? 16 : 0,
+        left: box && position === 'bottom-right' ? 'auto' : box ? 16 : 0,
+        right: box && position === 'bottom-left' ? 'auto' : box ? 16 : 0,
+        maxWidth: box ? 'min(360px, calc(100vw - 32px))' : 'none',
+        display: 'flex',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: '8px 16px',
+        padding: box ? '12px 14px' : '10px 16px',
+        borderRadius: box ? 12 : 0,
+        boxShadow: '0 4px 16px rgba(0,0,0,0.12)',
+        fontSize: 14,
+        lineHeight: 1.45,
+        ...colours,
+        borderWidth: box ? undefined : '1px 0 0',
+      }}
+    >
+      <p style={{ margin: 0, flex: '1 1 240px' }}>
+        {notice.before}
+        <button
+          type="button"
+          onClick={openCookieSettings}
+          style={{ padding: 0, border: 0, background: 'none', color: 'inherit', font: 'inherit', textDecoration: 'underline', cursor: 'pointer' }}
+        >
+          {notice.link}
+        </button>
+        {notice.after}
+      </p>
+      <button
+        type="button"
+        onClick={dismissNotice}
+        style={{
+          minHeight: 32,
+          padding: '4px 14px',
+          borderRadius: 8,
+          border: '1px solid currentColor',
+          background: 'transparent',
+          color: 'inherit',
+          font: 'inherit',
+          cursor: 'pointer',
+        }}
+      >
+        {notice.close}
+      </button>
+    </section>
+  );
+}
+
 export function UplinkIntegrationsClient({ data, credit = null }: { data: unknown; credit?: UplinkCredit | null }) {
   const pathname = usePathname();
+  const [notice, setNoticeView] = useState<NoticeState | null>(noticeState);
+  useEffect(() => {
+    const update = () => setNoticeView(noticeState);
+    update();
+    noticeListeners.add(update);
+    return () => {
+      noticeListeners.delete(update);
+    };
+  }, []);
   const parsedData = useMemo(() => parseIntegrationsData(data), [data]);
   // The floating "Cookie settings" button: worked out from the data during
   // render (not stored in state), so it survives a remount.
@@ -649,7 +940,20 @@ export function UplinkIntegrationsClient({ data, credit = null }: { data: unknow
     });
   }, [parsedData, onStudio]);
 
-  if (!floating || onStudio) return null;
+  if (onStudio) return null;
+  return (
+    <>
+      {/* Says the notice once, politely, without moving focus to it. */}
+      <div aria-live="polite" style={VISUALLY_HIDDEN}>
+        {notice ? notice.notice.before + notice.notice.link + notice.notice.after : ''}
+      </div>
+      {notice && <ConsentNotice state={notice} />}
+      {floating && !notice && <FloatingSettingsButton theme={floating} />}
+    </>
+  );
+}
+
+function FloatingSettingsButton({ theme: floating }: { theme: UplinkBanner['theme'] }) {
   return (
     <button
       type="button"
