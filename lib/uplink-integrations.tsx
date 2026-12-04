@@ -69,7 +69,7 @@ function readStylesheets(data: unknown): string[] {
 export default async function UplinkIntegrations({ load = getUplinkJson }: { load?: Loader }) {
   // Lets Uplink's "Check site" see the component is installed, whether or not Uplink answered.
   // The number is the component's version: Check site asks a site on an older one to update it.
-  const marker = <span hidden data-uplink-integrations="3" />;
+  const marker = <span hidden data-uplink-integrations="4" />;
   let data: unknown = null;
   try {
     data = (await load<{ data: unknown }>('/api/v1/integrations')).data;

@@ -75,6 +75,19 @@ interface UplinkBanner {
   categories: BannerCategory[];
   /** What a visitor who is not asked is told. Absent from older answers. */
   notice?: BannerNotice | null;
+  /** The languages it speaks, English first. Absent from older answers: English only. */
+  languages?: BannerLanguage[];
+  /** What a visitor reads in each other language: same keys, same revision. */
+  translations?: Partial<Record<BannerLanguage, BannerWords>>;
+}
+
+type BannerLanguage = 'en' | 'fr';
+
+/** Everything a visitor reads, in one language. */
+interface BannerWords {
+  text: UplinkBanner['text'];
+  categories: BannerCategory[];
+  notice?: BannerNotice | null;
 }
 
 /** Shown as before + a Cookie settings button + after, with Close. */
@@ -511,6 +524,70 @@ export function inEurope(timeZone?: string): boolean {
   }
 }
 
+// ── Languages: English, and French for Quebec and French browsers ──────────
+
+/** The banner's own words around what Uplink sends. */
+const UI_WORDS: Record<BannerLanguage, Record<'close' | 'cookie' | 'service' | 'purpose' | 'kept' | 'consentId' | 'consentIdHelp' | 'settings' | 'privacy' | 'cookiePolicy', string>> = {
+  en: {
+    close: 'Close',
+    cookie: 'Cookie',
+    service: 'Service',
+    purpose: 'Purpose',
+    kept: 'Kept for',
+    consentId: 'Your consent ID',
+    consentIdHelp: 'Quote it if you ask us about your choice.',
+    settings: 'Cookie settings',
+    privacy: 'Privacy policy',
+    cookiePolicy: 'Cookie policy',
+  },
+  fr: {
+    close: 'Fermer',
+    cookie: 'Témoin',
+    service: 'Service',
+    purpose: 'Utilité',
+    kept: 'Conservé',
+    consentId: 'Votre identifiant de consentement',
+    consentIdHelp: 'Indiquez-le si vous nous écrivez au sujet de votre choix.',
+    settings: 'Paramètres des témoins',
+    privacy: 'Politique de confidentialité',
+    cookiePolicy: 'Politique relative aux témoins',
+  },
+};
+
+/** The language the page's own words are in, for the floating button. */
+let uiLanguage: BannerLanguage = 'en';
+
+/** The languages a banner speaks: English, plus any Uplink sent words for. */
+export function bannerLanguages(banner: Pick<UplinkBanner, 'languages' | 'translations'>): BannerLanguage[] {
+  const offered = Array.isArray(banner.languages) ? banner.languages : ['en'];
+  return (['en', 'fr'] as const).filter(
+    (language) => language === 'en' || (offered.includes(language) && isRecord(banner.translations?.[language])),
+  );
+}
+
+/**
+ * Quebec visitors get French first, and so does any browser whose first
+ * language is French. Everyone else gets English.
+ */
+export function bannerLanguage(
+  banner: Pick<UplinkBanner, 'languages' | 'translations'>,
+  place: VisitorPlace,
+  browserLanguages: readonly string[] = typeof navigator === 'undefined' ? [] : navigator.languages ?? [navigator.language],
+): BannerLanguage {
+  if (!bannerLanguages(banner).includes('fr')) return 'en';
+  if (place.country === 'CA' && place.region === 'QC') return 'fr';
+  return (browserLanguages[0] || '').toLowerCase().startsWith('fr') ? 'fr' : 'en';
+}
+
+/** What a visitor reads in one language; English for anything missing. */
+export function bannerWords(banner: UplinkBanner, language: BannerLanguage): BannerWords {
+  const words = language === 'en' ? null : banner.translations?.[language];
+  if (!words || !isRecord(words.text) || !Array.isArray(words.categories)) {
+    return { text: banner.text, categories: banner.categories, notice: banner.notice };
+  }
+  return { text: { ...banner.text, ...words.text }, categories: words.categories, notice: words.notice ?? null };
+}
+
 /** CookieConsent's settings, built from Uplink's banner data. Every string escaped. */
 export function cookieConsentConfig(
   banner: UplinkBanner,
@@ -521,14 +598,69 @@ export function cookieConsentConfig(
   preselected: ConsentCategory[] = [],
   // onSaved: a choice the visitor just made (not each page load), for the consent
   // record. consentId: theirs, shown in Cookie settings so they can quote it.
-  extra: { onSaved?: () => void; consentId?: string | null } = {},
+  // language: the visitor's (bannerLanguage()); the others stay available.
+  // onModalReady / onModalShow: for the accessibility hooks in uplinkAdapter.
+  extra: {
+    onSaved?: () => void;
+    consentId?: string | null;
+    language?: BannerLanguage;
+    onModalReady?: (modalName: string, modal: HTMLElement) => void;
+    onModalShow?: (modalName: string) => void;
+  } = {},
 ): CookieConsentConfig {
-  const text = banner.text;
-  // Uplink sends the policy paths only when the banner is set to link them.
-  const links = [
-    safePath(banner.links.privacy_policy) ? '<a href="' + safePath(banner.links.privacy_policy) + '">Privacy policy</a>' : null,
-    safePath(banner.links.cookie_policy) ? '<a href="' + safePath(banner.links.cookie_policy) + '">Cookie policy</a>' : null,
-  ].filter(Boolean);
+  const languages = bannerLanguages(banner);
+  const translation = (language: BannerLanguage) => {
+    const { text, categories: wordsFor } = bannerWords(banner, language);
+    const ui = UI_WORDS[language];
+    // Uplink sends the policy paths only when the banner is set to link them.
+    const links = [
+      safePath(banner.links.privacy_policy) ? '<a href="' + safePath(banner.links.privacy_policy) + '">' + ui.privacy + '</a>' : null,
+      safePath(banner.links.cookie_policy) ? '<a href="' + safePath(banner.links.cookie_policy) + '">' + ui.cookiePolicy + '</a>' : null,
+    ].filter(Boolean);
+    return {
+      consentModal: {
+        title: escapeHtml(text.title),
+        description: escapeHtml(text.description),
+        acceptAllBtn: escapeHtml(text.accept_all),
+        ...(rejectOnFirstLayer ? { acceptNecessaryBtn: escapeHtml(text.reject_all) } : {}),
+        showPreferencesBtn: escapeHtml(text.choose),
+        footer: links.join(' '),
+      },
+      preferencesModal: {
+        title: escapeHtml(text.title),
+        acceptAllBtn: escapeHtml(text.accept_all),
+        acceptNecessaryBtn: escapeHtml(text.reject_all),
+        savePreferencesBtn: escapeHtml(text.save),
+        closeIconLabel: ui.close,
+        sections: [
+          ...wordsFor
+            .filter((category) => CATEGORIES.includes(category.key))
+            .map((category) => ({
+              title: escapeHtml(category.label),
+              description: escapeHtml(category.description),
+              linkedCategory: category.key,
+              cookieTable: {
+                headers: { name: ui.cookie, service: ui.service, purpose: ui.purpose, duration: ui.kept },
+                body: category.services.flatMap((service) =>
+                  service.cookies.map((cookie) => ({
+                    name: escapeHtml(cookie.name),
+                    service: escapeHtml(service.label),
+                    purpose: escapeHtml(cookie.purpose),
+                    duration: escapeHtml(cookie.duration),
+                  })),
+                ),
+              },
+            })),
+          ...(extra.consentId
+            ? [{
+                title: ui.consentId,
+                description: '<code>' + escapeHtml(extra.consentId) + '</code><br>' + ui.consentIdHelp,
+              }]
+            : []),
+        ],
+      },
+    };
+  };
   const position: 'bottom' | 'bottom left' | 'bottom right' | 'middle center' =
     banner.position === 'bottom-left' ? 'bottom left'
       : banner.position === 'bottom-right' ? 'bottom right'
@@ -566,61 +698,34 @@ export function cookieConsentConfig(
       extra.onSaved?.();
       onChange();
     },
+    onModalReady: ({ modalName, modal }) => extra.onModalReady?.(modalName, modal),
+    onModalShow: ({ modalName }) => extra.onModalShow?.(modalName),
     language: {
-      default: 'en',
-      translations: {
-        en: {
-          consentModal: {
-            title: escapeHtml(text.title),
-            description: escapeHtml(text.description),
-            acceptAllBtn: escapeHtml(text.accept_all),
-            ...(rejectOnFirstLayer ? { acceptNecessaryBtn: escapeHtml(text.reject_all) } : {}),
-            showPreferencesBtn: escapeHtml(text.choose),
-            footer: links.join(' '),
-          },
-          preferencesModal: {
-            title: escapeHtml(text.title),
-            acceptAllBtn: escapeHtml(text.accept_all),
-            acceptNecessaryBtn: escapeHtml(text.reject_all),
-            savePreferencesBtn: escapeHtml(text.save),
-            closeIconLabel: 'Close',
-            sections: [
-              ...banner.categories
-              .filter((category) => CATEGORIES.includes(category.key))
-              .map((category) => ({
-                title: escapeHtml(category.label),
-                description: escapeHtml(category.description),
-                linkedCategory: category.key,
-                cookieTable: {
-                  headers: { name: 'Cookie', service: 'Service', purpose: 'Purpose', duration: 'Kept for' },
-                  body: category.services.flatMap((service) =>
-                    service.cookies.map((cookie) => ({
-                      name: escapeHtml(cookie.name),
-                      service: escapeHtml(service.label),
-                      purpose: escapeHtml(cookie.purpose),
-                      duration: escapeHtml(cookie.duration),
-                    })),
-                  ),
-                },
-              })),
-              ...(extra.consentId
-                ? [{
-                    title: 'Your consent ID',
-                    description: '<code>' + escapeHtml(extra.consentId) + '</code><br>Quote it if you ask us about your choice.',
-                  }]
-                : []),
-            ],
-          },
-        },
-      },
+      default: extra.language && languages.includes(extra.language) ? extra.language : 'en',
+      translations: Object.fromEntries(languages.map((language) => [language, translation(language)])),
     },
   };
 }
 
-function readableOn(hex: string): string {
+/** WCAG relative luminance of #rrggbb. */
+function luminance(hex: string): number {
   const n = parseInt(hex.slice(1), 16);
-  const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 150 ? '#000000' : '#ffffff';
+  const channel = (value: number) => {
+    const c = value / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * channel((n >> 16) & 255) + 0.7152 * channel((n >> 8) & 255) + 0.0722 * channel(n & 255);
+}
+
+/** WCAG contrast ratio between two #rrggbb colours, 1 to 21. */
+export function contrastRatio(a: string, b: string): number {
+  const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (light + 0.05) / (dark + 0.05);
+}
+
+/** Black or white button text, whichever contrasts more with the button (WCAG, not a guess). */
+export function readableOn(hex: string): string {
+  return contrastRatio(hex, '#000000') >= contrastRatio(hex, '#ffffff') ? '#000000' : '#ffffff';
 }
 
 // The bottom bar, edge to edge: two centred lines — the title above the text —
@@ -707,6 +812,25 @@ function bannerColourStyle(banner: UplinkBanner): string {
   );
 }
 
+/** Says something once, politely, through a hidden live region, without moving focus. */
+export function announce(message: string) {
+  let region = document.getElementById('uplink-cookie-announcer');
+  if (!region) {
+    region = document.createElement('div');
+    region.id = 'uplink-cookie-announcer';
+    region.setAttribute('aria-live', 'polite');
+    region.setAttribute('role', 'status');
+    Object.assign(region.style, { position: 'absolute', width: '1px', height: '1px', margin: '-1px', overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap', border: '0' });
+    document.body.appendChild(region);
+  }
+  // Emptied first, so the same words are said again if the banner reappears.
+  region.textContent = '';
+  const target = region;
+  setTimeout(() => {
+    target.textContent = message;
+  }, 50);
+}
+
 function uplinkAdapter(banner: UplinkBanner): Adapter {
   let listener: ((granted: Granted) => void) | null = null;
   let api: typeof import('vanilla-cookieconsent') | null = null;
@@ -722,13 +846,14 @@ function uplinkAdapter(banner: UplinkBanner): Adapter {
   const offered = banner.categories.filter((category) => !category.read_only).map((category) => category.key);
   // How this visitor met the banner, for the consent record.
   let method: ConsentMethod = 'asked';
+  // The language this visitor reads the banner in.
+  let language: BannerLanguage = 'en';
   // A choice made now (not a page load with a saved one): Uplink keeps a record.
   // Runs before emit, which may reload the page on a withdrawal.
   const onSaved = () => {
     const consentId = api?.getCookie('consentId');
     if (!consentId || !(banner.revision > 0)) return;
     const granted = read();
-    const language = (document.documentElement.lang || navigator.language || '').slice(0, 16);
     sendConsentRecord({
       consent_id: consentId,
       revision: banner.revision,
@@ -736,7 +861,7 @@ function uplinkAdapter(banner: UplinkBanner): Adapter {
       rejected: offered.filter((category) => !granted[category]),
       method,
       action: consentAction(current, granted, offered),
-      language: language || null,
+      language,
       path: location.pathname,
     });
   };
@@ -783,10 +908,24 @@ function uplinkAdapter(banner: UplinkBanner): Adapter {
           const told = asks ? null : (stored ?? (gpc ? GPC_GRANTED : EVERYTHING_GRANTED));
           const on = told ? CATEGORIES.filter((category) => told[category]) : [];
           method = asks ? 'asked' : globalPrivacyControl() ? 'gpc' : 'told';
+          language = bannerLanguage(banner, place);
+          uiLanguage = language;
+          const words = bannerWords(banner, language);
           CookieConsent.run(
             cookieConsentConfig(banner, onChoice, rejectOnFirstLayer(banner, place), asks, on, {
               onSaved,
               consentId: storedConsentId(document.cookie),
+              language,
+              // CookieConsent moves focus into the banner when it appears; a
+              // keyboard or screen reader user loses their place. Without its
+              // tabindex the banner can't take focus: it is announced instead,
+              // and reached with Tab like the rest of the page.
+              onModalReady: (modalName, modal) => {
+                if (modalName === 'consentModal') modal.removeAttribute('tabindex');
+              },
+              onModalShow: (modalName) => {
+                if (modalName === 'consentModal') announce(words.text.title + '. ' + words.text.description);
+              },
             }),
           );
           if (CookieConsent.validConsent()) {
@@ -795,7 +934,7 @@ function uplinkAdapter(banner: UplinkBanner): Adapter {
             emit(told);
             // Told, not asked: name what runs and how to turn it off. Not under
             // GPC (nothing to turn off), and not once they have chosen.
-            const notice = parseNotice(banner.notice);
+            const notice = parseNotice(words.notice);
             if (notice && !stored && !gpc && !noticeSeen(notice.key)) {
               setNotice({ notice, theme: banner.theme, position: banner.position });
             }
@@ -1059,7 +1198,6 @@ function FloatingSettingsButton({ theme: floating }: { theme: UplinkBanner['them
     <button
       type="button"
       onClick={openCookieSettings}
-      aria-label="Cookie settings"
       style={{
         position: 'fixed',
         left: 16,
@@ -1077,7 +1215,7 @@ function FloatingSettingsButton({ theme: floating }: { theme: UplinkBanner['them
         cursor: 'pointer',
       }}
     >
-      Cookie settings
+      {UI_WORDS[uiLanguage].settings}
     </button>
   );
 }
