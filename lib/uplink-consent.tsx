@@ -241,6 +241,64 @@ export function storedChoice(cookieHeader: string): Granted | null {
   return null;
 }
 
+/** The banner's own random consent id from cc_cookie, or null before a choice. */
+export function storedConsentId(cookieHeader: string): string | null {
+  for (const part of cookieHeader.split(';')) {
+    const index = part.indexOf('=');
+    if (index < 0 || part.slice(0, index).trim() !== 'cc_cookie') continue;
+    try {
+      const value = JSON.parse(decodeURIComponent(part.slice(index + 1).trim()));
+      return isRecord(value) && typeof value.consentId === 'string' && /^[A-Za-z0-9-]{8,64}$/.test(value.consentId)
+        ? value.consentId
+        : null;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+// ── Consent records: each choice, anonymously, to Uplink ────────────────────
+
+export type ConsentMethod = 'asked' | 'told' | 'gpc';
+export type ConsentAction = 'accept_all' | 'reject_all' | 'custom' | 'withdrawal';
+
+export interface ConsentRecord {
+  consent_id: string;
+  revision: number;
+  accepted: ConsentCategory[];
+  rejected: ConsentCategory[];
+  method: ConsentMethod;
+  action: ConsentAction;
+  language: string | null;
+  path: string;
+}
+
+/** What the visitor did: switched something off, said yes or no to everything, or chose. */
+export function consentAction(before: Granted | null, now: Granted, offered: ConsentCategory[]): ConsentAction {
+  if (withdrawnCategories(before, now).some((category) => offered.includes(category))) return 'withdrawal';
+  const on = offered.filter((category) => now[category]);
+  if (on.length === offered.length) return 'accept_all';
+  if (on.length === 0) return 'reject_all';
+  return 'custom';
+}
+
+/**
+ * Sent to this site's app/api/uplink-consent route, which adds the site key and
+ * passes it to Uplink: the consent id, revision, categories, how and what, the
+ * page language and path. No cookie values. A beacon, so a reload right after
+ * (on withdrawal) does not lose it.
+ */
+export function sendConsentRecord(record: ConsentRecord) {
+  const body = JSON.stringify(record);
+  try {
+    if (navigator.sendBeacon && navigator.sendBeacon('/api/uplink-consent', body)) return;
+  } catch {
+    // Fall through to fetch.
+  }
+  fetch('/api/uplink-consent', { method: 'POST', body, keepalive: true }).catch(() => undefined);
+}
+
 // ── Withdrawal: a category switched off takes its cookies with it ──────────
 
 /** A cookie name from the catalog as a matcher: "_ga_*" matches any name that starts "_ga_". */
@@ -461,6 +519,9 @@ export function cookieConsentConfig(
   autoShow = true,
   // A visitor who is not asked: what is on for them, so Cookie settings opens showing it.
   preselected: ConsentCategory[] = [],
+  // onSaved: a choice the visitor just made (not each page load), for the consent
+  // record. consentId: theirs, shown in Cookie settings so they can quote it.
+  extra: { onSaved?: () => void; consentId?: string | null } = {},
 ): CookieConsentConfig {
   const text = banner.text;
   // Uplink sends the policy paths only when the banner is set to link them.
@@ -497,8 +558,14 @@ export function cookieConsentConfig(
       preferencesModal: { layout: 'box', equalWeightButtons: true },
     },
     categories,
+    // onConsent also runs on every page load with a saved choice; the record is
+    // only for a choice made now.
+    onFirstConsent: () => extra.onSaved?.(),
     onConsent: onChange,
-    onChange,
+    onChange: () => {
+      extra.onSaved?.();
+      onChange();
+    },
     language: {
       default: 'en',
       translations: {
@@ -517,7 +584,8 @@ export function cookieConsentConfig(
             acceptNecessaryBtn: escapeHtml(text.reject_all),
             savePreferencesBtn: escapeHtml(text.save),
             closeIconLabel: 'Close',
-            sections: banner.categories
+            sections: [
+              ...banner.categories
               .filter((category) => CATEGORIES.includes(category.key))
               .map((category) => ({
                 title: escapeHtml(category.label),
@@ -535,6 +603,13 @@ export function cookieConsentConfig(
                   ),
                 },
               })),
+              ...(extra.consentId
+                ? [{
+                    title: 'Your consent ID',
+                    description: '<code>' + escapeHtml(extra.consentId) + '</code><br>Quote it if you ask us about your choice.',
+                  }]
+                : []),
+            ],
           },
         },
       },
@@ -645,6 +720,26 @@ function uplinkAdapter(banner: UplinkBanner): Adapter {
   });
   // Only a category the banner offers can be withdrawn: the others have no tags.
   const offered = banner.categories.filter((category) => !category.read_only).map((category) => category.key);
+  // How this visitor met the banner, for the consent record.
+  let method: ConsentMethod = 'asked';
+  // A choice made now (not a page load with a saved one): Uplink keeps a record.
+  // Runs before emit, which may reload the page on a withdrawal.
+  const onSaved = () => {
+    const consentId = api?.getCookie('consentId');
+    if (!consentId || !(banner.revision > 0)) return;
+    const granted = read();
+    const language = (document.documentElement.lang || navigator.language || '').slice(0, 16);
+    sendConsentRecord({
+      consent_id: consentId,
+      revision: banner.revision,
+      accepted: CATEGORIES.filter((category) => granted[category]),
+      rejected: offered.filter((category) => !granted[category]),
+      method,
+      action: consentAction(current, granted, offered),
+      language: language || null,
+      path: location.pathname,
+    });
+  };
   const emit = (granted: Granted) => {
     const withdrawn = withdrawnCategories(current, granted).filter((category) => offered.includes(category));
     current = granted;
@@ -687,7 +782,13 @@ function uplinkAdapter(banner: UplinkBanner): Adapter {
           const gpc = !asks && !stored && globalPrivacyControl();
           const told = asks ? null : (stored ?? (gpc ? GPC_GRANTED : EVERYTHING_GRANTED));
           const on = told ? CATEGORIES.filter((category) => told[category]) : [];
-          CookieConsent.run(cookieConsentConfig(banner, onChoice, rejectOnFirstLayer(banner, place), asks, on));
+          method = asks ? 'asked' : globalPrivacyControl() ? 'gpc' : 'told';
+          CookieConsent.run(
+            cookieConsentConfig(banner, onChoice, rejectOnFirstLayer(banner, place), asks, on, {
+              onSaved,
+              consentId: storedConsentId(document.cookie),
+            }),
+          );
           if (CookieConsent.validConsent()) {
             emit(read());
           } else if (told) {
