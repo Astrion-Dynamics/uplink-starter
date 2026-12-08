@@ -80,7 +80,13 @@ export interface UplinkPageSeoData {
     modified_time: string | null;
   };
   x: { card: string; site: string | null; title: string | null; description: string | null; image: UplinkSeoImage | null };
-  faq: { display: string; items: UplinkFaqItem[]; json_ld: Record<string, unknown> | null };
+  faq: {
+    display: string;
+    items: UplinkFaqItem[];
+    json_ld: Record<string, unknown> | null;
+    /** Common questions from Business info, on the one page they were given to; their own display. */
+    common?: { display: string; items: UplinkFaqItem[] } | null;
+  };
   json_ld: Record<string, unknown>[];
   verification: { google: string | null; bing: string | null };
 }
@@ -247,15 +253,41 @@ function Answer({ text }: { text: string }) {
   );
 }
 
+/** Which version of the Q&A spot this is; Uplink's site check reads it (2: renders common questions). */
+const QA_VERSION = '2';
+
+type QaDisplay = 'shown' | 'collapsed';
+
+function visible(display: unknown): QaDisplay | null {
+  return display === 'shown' || display === 'collapsed' ? display : null;
+}
+
+/** One FAQPage for every question a visitor can see here. */
+function faqJsonLd(items: UplinkFaqItem[]): Record<string, unknown> {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'FAQPage',
+    mainEntity: items.map((item) => ({
+      '@type': 'Question',
+      name: item.question,
+      acceptedAnswer: { '@type': 'Answer', text: item.answer },
+    })),
+  };
+}
+
 /**
  * The Q&A spot. Shows the page's questions the way the person chose in Uplink:
- * a list (shown), accordions (collapsed), or nothing (ai_only). Styled with the
- * Uplink theme's variables at zero specificity, so the site's own classes win;
- * pass `render` to draw the questions with the site's own components.
+ * a list (shown), accordions (collapsed), or nothing (ai_only). On the page the
+ * person gave them to, the common questions Uplink answers from Business info
+ * follow the page's own, each set in its own display. Styled with the Uplink
+ * theme's variables at zero specificity, so the site's own classes win; pass
+ * `render` to draw the questions with the site's own components (it gets every
+ * visible question, and the page's own display, else the common ones').
  *
  * The FAQPage markup is written here and only here, in the same render that
- * shows the questions: Google penalises FAQ markup for questions a visitor
- * can't see, so a page without this spot can never carry it.
+ * shows the questions, as ONE block for every visible question: Google
+ * penalises FAQ markup for questions a visitor can't see, so a page without
+ * this spot can never carry it.
  */
 export async function UplinkPageQA({
   path,
@@ -267,36 +299,46 @@ export async function UplinkPageQA({
   path: string;
   heading?: string | null;
   className?: string;
-  render?: (items: UplinkFaqItem[], display: 'shown' | 'collapsed') => ReactNode;
+  render?: (items: UplinkFaqItem[], display: QaDisplay) => ReactNode;
   load?: Loader;
 }) {
   const seo = await getPageSeo(path, load);
   const faq = seo?.faq;
-  const display = faq?.display === 'shown' || faq?.display === 'collapsed' ? faq.display : null;
-  if (!faq || !display || faq.items.length === 0) {
-    return <div data-uplink-qa={path} hidden />;
+  const ownDisplay = visible(faq?.display);
+  const own = ownDisplay && faq ? faq.items : [];
+  const commonDisplay = visible(faq?.common?.display);
+  const common = commonDisplay && Array.isArray(faq?.common?.items) ? faq!.common!.items : [];
+  const groups = [
+    { display: ownDisplay, items: own },
+    { display: commonDisplay, items: common },
+  ].filter((group): group is { display: QaDisplay; items: UplinkFaqItem[] } => group.display !== null && group.items.length > 0);
+  if (groups.length === 0) {
+    return <div data-uplink-qa={path} data-uplink-qa-version={QA_VERSION} hidden />;
   }
+  const all = groups.flatMap((group) => group.items);
 
   return (
-    <section data-uplink-qa={path} className={className ? 'uplink-qa ' + className : 'uplink-qa'}>
-      {faq.json_ld ? <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: scriptJson(faq.json_ld) }} /> : null}
+    <section data-uplink-qa={path} data-uplink-qa-version={QA_VERSION} className={className ? 'uplink-qa ' + className : 'uplink-qa'}>
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: scriptJson(faqJsonLd(all)) }} />
       {render ? (
-        render(faq.items, display)
+        render(all, groups[0].display)
       ) : (
         <>
           <style>{QA_STYLE}</style>
           {heading ? <h2>{heading}</h2> : null}
-          {faq.items.map((item, i) =>
-            display === 'collapsed' ? (
-              <details key={i} className="uplink-qa-item">
-                <summary className="uplink-qa-q">{item.question}</summary>
-                <Answer text={item.answer} />
-              </details>
-            ) : (
-              <div key={i} className="uplink-qa-item">
-                <h3 className="uplink-qa-q">{item.question}</h3>
-                <Answer text={item.answer} />
-              </div>
+          {groups.flatMap((group, g) =>
+            group.items.map((item, i) =>
+              group.display === 'collapsed' ? (
+                <details key={g + '-' + i} className="uplink-qa-item">
+                  <summary className="uplink-qa-q">{item.question}</summary>
+                  <Answer text={item.answer} />
+                </details>
+              ) : (
+                <div key={g + '-' + i} className="uplink-qa-item">
+                  <h3 className="uplink-qa-q">{item.question}</h3>
+                  <Answer text={item.answer} />
+                </div>
+              ),
             ),
           )}
         </>

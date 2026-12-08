@@ -3,8 +3,10 @@ import { getBusinessInfo, getLegalPages } from '@/lib/site';
 import { getUplinkJson } from '@/lib/uplink-backup';
 import { CookieSettingsLink } from '@/lib/uplink-consent';
 import UplinkPoweredBy from '@/lib/uplink-credit';
+import UplinkHours, { UplinkOpenNow } from '@/lib/uplink-hours';
 
-// Contact details and social links from Uplink → Business info, legal pages
+// Contact details, opening hours and social links from Uplink → Business info
+// (the hours render nothing until they are entered there), legal pages
 // from Uplink → Legal, and the cookie banner's settings link. Uplink builds
 // every link (tel:, mailto:, maps, profiles): render href, never build one.
 // <UplinkPoweredBy /> is the "Powered by Uplink" credit the Free plan requires;
@@ -40,6 +42,10 @@ export async function SiteFooter() {
             ) : null}
           </ul>
         ) : null}
+        <div className="grid gap-2">
+          <UplinkOpenNow load={getUplinkJson} />
+          <UplinkHours compact load={getUplinkJson} />
+        </div>
         {business && business.social.length > 0 ? (
           <ul className="flex flex-wrap gap-x-6 gap-y-2">
             {business.social.map((profile) => (

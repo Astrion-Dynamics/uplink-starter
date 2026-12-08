@@ -21,6 +21,9 @@ what the site still needs and what to do next.
 - **Every page** exports `generateMetadata = () => uplinkMetadata('/the-path', {}, getUplinkJson)` and renders
   `<UplinkPageSeo path="/the-path" />` and `<UplinkPageQA path="/the-path" />` (`lib/uplink-seo.tsx`). Then
   register the page in Uplink (`register_pages`).
+- **Animations come from the theme.** Mark each section after a page's first with `data-uplink-reveal` and grids
+  of cards with `data-uplink-stagger`; they animate only when the person turns on Entrance animations in Uplink
+  (Theme → Motion). Never mark the first section, and never add an animation library.
 - **Nothing goes live by accident.** What you create in Uplink starts as a draft; the person publishes it.
   Never write legal text: the business provides it (Uplink → Legal).
 - **Keep `<UplinkPoweredBy />` in the footer** (`lib/uplink-credit.tsx`, in `components/site-footer.tsx`).

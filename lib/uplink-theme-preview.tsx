@@ -136,6 +136,8 @@ export default function UplinkThemePreview({ base = false }: { base?: boolean })
         // textContent never parses markup.
         style.textContent = safeCss(body.css) + (base ? safeCss(body.base_css) : '');
         document.head.appendChild(style);
+        // Lets the entrance-animation script start when the preview turns motion on.
+        window.dispatchEvent(new Event('uplink:theme-preview'));
         const name = typeof body.label === 'string' && body.label ? '“' + body.label + '”' : 'with unpublished changes';
         bar = showBar('Previewing the theme ' + name + ' — only you can see it.', 'Exit preview', () => {
           forget();
