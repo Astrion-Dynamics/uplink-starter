@@ -123,7 +123,8 @@ export function openState(hours: UplinkOpenNowHours, now: Date = new Date()): Op
 }
 
 function describe(state: OpenState, clock: '12h' | '24h'): string {
-  if (state.open) return state.closes ? 'Open now · closes ' + formatTime(state.closes, clock) : 'Open now';
+  // "=== true" so the union narrows on sites that build with strict off.
+  if (state.open === true) return state.closes ? 'Open now · closes ' + formatTime(state.closes, clock) : 'Open now';
   if (!state.opens) return 'Closed';
   const when = state.day === 'today' ? '' : ' ' + state.day;
   return 'Closed · opens ' + formatTime(state.opens, clock) + when;

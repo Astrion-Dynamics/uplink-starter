@@ -180,6 +180,8 @@ export interface BackupMediaAsset {
   lock_reason: string | null;
   locked_at: string | null;
   content_hash: string | null;
+  /** The clean, title-based file name (src/lib/media/file-name.ts); absent in backups taken before file names. */
+  file_name?: string;
   url: string | null;
   /**
    * Where the file itself is in the repository, relative to its root — under

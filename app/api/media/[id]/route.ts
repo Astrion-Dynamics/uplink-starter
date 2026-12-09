@@ -28,6 +28,7 @@ const PASSED_RESPONSE_HEADERS = [
   'cache-control',
   'etag',
   'vary',
+  'content-disposition',
 ];
 const MEDIA_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NO_STORE = { 'Cache-Control': 'no-store' };
@@ -92,6 +93,15 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   // A copy Uplink sends only for now (not immutable) is never kept.
   if (res.status === 200 && /\bpublic\b/.test(cacheControl) && /\bimmutable\b/.test(cacheControl)) {
     out.set('CDN-Cache-Control', cacheControl);
+  }
+  // The image's clean file name, from its title in Uplink. Any name in this
+  // site's URL (an old one from before a rename, or none) serves the same
+  // file; this tells search engines which address is current.
+  const fileName = res.headers.get('x-uplink-file-name');
+  if (fileName && /^[^/\\?#]+$/.test(fileName)) {
+    const here = new URL(request.url);
+    const canonical = new URL('/api/media/' + id + '/' + fileName + here.search, here.origin);
+    out.set('Link', '<' + canonical.toString() + '>; rel="canonical"');
   }
 
   return new Response(res.status === 304 ? null : res.body, { status: res.status, headers: out });

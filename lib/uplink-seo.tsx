@@ -51,6 +51,8 @@ export interface UplinkSeoImage {
   mime_type: string;
   image_url: string;
   serve_original?: boolean;
+  /** The clean file name from the image's title (sunset-over-the-dock.jpg). */
+  file_name?: string | null;
 }
 
 export interface UplinkFaqItem {
@@ -129,7 +131,9 @@ export function uplinkShareImageUrl(image: UplinkSeoImage): string | null {
   const match = UPLINK_IMAGE.exec(parsed.pathname);
   if (!match || !parsed.searchParams.has('v')) return null;
   const original = parsed.searchParams.has('original') || /^image\/(svg\+xml|gif)$/.test(image.mime_type);
-  return '/api/media/' + match[1] + parsed.search + (original ? '' : '&w=' + SHARE_WIDTH);
+  // With its file name when Uplink sent one (app/api/media/[id]/[name]/route.ts).
+  const name = image.file_name ? '/' + encodeURIComponent(image.file_name) : '';
+  return '/api/media/' + match[1] + name + parsed.search + (original ? '' : '&w=' + SHARE_WIDTH);
 }
 
 function shareImages(image: UplinkSeoImage | null) {

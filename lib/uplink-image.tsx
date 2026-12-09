@@ -40,6 +40,8 @@ export interface UplinkImageAsset {
   altText?: string | null;
   alt_text?: string | null;
   blur_data_url?: string | null;
+  /** The clean file name from the image's title (sunset-over-the-dock.jpg): put in this site's image URL. */
+  file_name?: string | null;
 }
 
 const UPLINK_IMAGE_PATH = /\/api\/v1\/media\/([0-9a-f-]{36})\/image$/i;
@@ -63,9 +65,18 @@ export function uplinkImageSrc(asset: UplinkImageAsset): string | null {
       continue;
     }
     const match = UPLINK_IMAGE_PATH.exec(parsed.pathname);
-    if (match && parsed.searchParams.has('v')) return PROXY_PREFIX + match[1] + parsed.search;
+    if (match && parsed.searchParams.has('v')) return PROXY_PREFIX + match[1] + namedSegment(asset.file_name) + parsed.search;
   }
   return null;
+}
+
+/**
+ * The file name as the last part of the address (app/api/media/[id]/[name]/route.ts),
+ * so search engines and "Save image as" see sunset-over-the-dock.jpg, not an id.
+ * The id still decides which file is sent. Nothing when Uplink sent no name.
+ */
+function namedSegment(fileName: string | null | undefined): string {
+  return fileName ? '/' + encodeURIComponent(fileName) : '';
 }
 
 /**
