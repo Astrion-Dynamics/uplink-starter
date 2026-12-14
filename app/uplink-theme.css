@@ -26,7 +26,16 @@
  * with (the main button, a card's arrow), so a theme can recolour it alone.
  * Paint those elements with their role, never with a palette colour directly;
  * a new role's three lines come from define_color_role and go inside the block.
+ *
+ * Light and dark: when the theme has a dark side, <UplinkTheme /> sets
+ * data-uplink-mode="dark" on <html> and these utilities switch by themselves.
+ * For the odd thing site code changes by hand in dark, the uplink-dark: variant
+ * below follows the same switch (uplink-dark:invert on a logo, say). A site
+ * whose dark mode now lives in Uplink can point Tailwind's own dark: at it too,
+ * in its global stylesheet: @custom-variant dark (&:where([data-uplink-mode=dark], [data-uplink-mode=dark] *));
  */
+
+@custom-variant uplink-dark (&:where([data-uplink-mode=dark], [data-uplink-mode=dark] *));
 
 @theme inline {
   --color-primary: var(--uplink-color-primary, #2563eb);

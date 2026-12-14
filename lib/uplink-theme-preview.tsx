@@ -59,8 +59,34 @@ function forget() {
   }
 }
 
+const BUTTON_STYLE = {
+  flexShrink: '0',
+  border: '0',
+  borderRadius: '999px',
+  padding: '6px 12px',
+  background: '#ffffff',
+  color: '#111827',
+  font: 'inherit',
+  cursor: 'pointer',
+};
+
+/**
+ * Light and Dark buttons for a preview with a dark side: they set data-uplink-mode
+ * on <html> for this page only, so the person can check both palettes. Nothing is stored.
+ */
+function modeButtons(): HTMLElement[] {
+  return (['light', 'dark'] as const).map((mode) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = mode === 'light' ? 'Light' : 'Dark';
+    Object.assign(button.style, BUTTON_STYLE, { background: 'transparent', color: '#ffffff', border: '1px solid #ffffff66' });
+    button.addEventListener('click', () => document.documentElement.setAttribute('data-uplink-mode', mode));
+    return button;
+  });
+}
+
 /** The preview bar. Plain DOM with inline styles, so it looks the same on every site and theme. */
-function showBar(text: string, action: string, onAction: () => void): HTMLElement {
+function showBar(text: string, action: string, onAction: () => void, extras: HTMLElement[] = []): HTMLElement {
   const bar = document.createElement('div');
   bar.setAttribute('data-uplink-theme-preview-bar', '1');
   bar.setAttribute('role', 'status');
@@ -86,21 +112,12 @@ function showBar(text: string, action: string, onAction: () => void): HTMLElemen
   const button = document.createElement('button');
   button.type = 'button';
   button.textContent = action;
-  Object.assign(button.style, {
-    flexShrink: '0',
-    border: '0',
-    borderRadius: '999px',
-    padding: '6px 12px',
-    background: '#ffffff',
-    color: '#111827',
-    font: 'inherit',
-    cursor: 'pointer',
-  });
+  Object.assign(button.style, BUTTON_STYLE);
   button.addEventListener('click', () => {
     onAction();
     bar.remove();
   });
-  bar.append(label, button);
+  bar.append(label, ...extras, button);
   document.body.appendChild(bar);
   return bar;
 }
@@ -134,15 +151,23 @@ export default function UplinkThemePreview({ base = false }: { base?: boolean })
         style = document.createElement('style');
         style.setAttribute('data-uplink-theme-preview', '1');
         // textContent never parses markup.
-        style.textContent = safeCss(body.css) + (base ? safeCss(body.base_css) : '');
+        const appearance = safeCss(body.appearance_css);
+        style.textContent = safeCss(body.css) + (base ? safeCss(body.base_css) : '') + appearance;
         document.head.appendChild(style);
         // Lets the entrance-animation script start when the preview turns motion on.
         window.dispatchEvent(new Event('uplink:theme-preview'));
         const name = typeof body.label === 'string' && body.label ? '“' + body.label + '”' : 'with unpublished changes';
-        bar = showBar('Previewing the theme ' + name + ' — only you can see it.', 'Exit preview', () => {
-          forget();
-          style?.remove();
-        });
+        bar = showBar(
+          'Previewing the theme ' + name + ' — only you can see it.',
+          'Exit preview',
+          () => {
+            forget();
+            style?.remove();
+            // Back to the live theme's own mode.
+            window.dispatchEvent(new Event('uplink:appearance'));
+          },
+          appearance ? modeButtons() : [],
+        );
       })
       .catch(() => {});
     return () => {

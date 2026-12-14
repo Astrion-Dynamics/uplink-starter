@@ -16,7 +16,12 @@ const TOKEN = /^uthp_[A-Za-z0-9_-]{43}$/;
 const NO_STORE = { 'Cache-Control': 'private, no-store', 'CDN-Cache-Control': 'no-store' };
 
 type PreviewBody = {
-  data?: { css?: unknown; base_css?: unknown; preview?: { label?: unknown; expires_at?: unknown } };
+  data?: {
+    css?: unknown;
+    base_css?: unknown;
+    appearance_css?: unknown;
+    preview?: { label?: unknown; expires_at?: unknown };
+  };
 };
 
 export async function GET(request: Request) {
@@ -34,6 +39,7 @@ export async function GET(request: Request) {
       {
         css: typeof data.css === 'string' ? data.css : '',
         base_css: typeof data.base_css === 'string' ? data.base_css : '',
+        appearance_css: typeof data.appearance_css === 'string' ? data.appearance_css : '',
         label: typeof data.preview?.label === 'string' ? data.preview.label : null,
         expires_at: typeof data.preview?.expires_at === 'string' ? data.preview.expires_at : null,
       },

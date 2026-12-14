@@ -17,6 +17,18 @@
  *     const report = reportAiVisit(request);
  *     if (report) event.waitUntil(report);
  *   }
+ *
+ * Not Next.js but on Vercel (Vite, React, plain HTML)? Call it from a root
+ * middleware.ts (Vercel Routing Middleware) instead, with UPLINK_API_KEY set
+ * as a server environment variable (never VITE_-prefixed):
+ *
+ *   import { waitUntil } from '@vercel/functions';
+ *   import { reportAiVisit } from './lib/uplink-ai-visits';
+ *
+ *   export default function middleware(request: Request) {
+ *     const report = reportAiVisit(request);
+ *     if (report) waitUntil(report);
+ *   }
  */
 
 /** A quick, broad test; Uplink names each tool precisely. */
