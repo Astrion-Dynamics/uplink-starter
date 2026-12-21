@@ -201,15 +201,25 @@ async function main() {
       if (!isSafePath(file.path)) throw new Error('refusing unexpected path ' + file.path);
     }
     const keyHeaders = Object.fromEntries(Object.entries(headers).filter(([name]) => name !== 'Accept'));
+    // Only Uplink's own host ever gets the protection bypass or the key.
+    const hostHeaders = env.UPLINK_PROTECTION_BYPASS ? { 'x-vercel-protection-bypass': env.UPLINK_PROTECTION_BYPASS } : {};
+    const fromUplink = (file) => {
+      try {
+        return new URL(file.url).origin === url.origin;
+      } catch {
+        return false;
+      }
+    };
     let next = 0;
     let failure = null;
     const worker = async () => {
-      // A private file is fetched with the key (Uplink redirects to the original);
-      // everything else comes from a signed link that needs nothing.
+      // Every file comes from a short-lived link on Uplink's own host, sent as
+      // stored. A private file's link needs the key; the rest need nothing.
       while (next < backup.files.length && !failure) {
         const file = backup.files[next++];
         try {
-          await download(file, file.requiresKey ? keyHeaders : {});
+          if (file.requiresKey && !fromUplink(file)) throw new Error(file.path + ': refusing to send the key to ' + file.url);
+          await download(file, file.requiresKey ? keyHeaders : fromUplink(file) ? hostHeaders : {});
         } catch (error) {
           failure = failure || error;
         }

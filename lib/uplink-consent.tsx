@@ -18,9 +18,10 @@ import 'vanilla-cookieconsent/dist/cookieconsent.css';
  *   • The Uplink cookie banner is the open-source CookieConsent library
  *     (vanilla-cookieconsent, MIT). Its settings arrive as data; every string
  *     is HTML-escaped here before the library sees it.
- *   • Google tags follow Consent Mode on their own; this file sends the
- *     consent update. Every other tag marked requires_consent loads only once
- *     its category is granted. An unknown consent adapter means "not granted".
+ *   • Every tag marked requires_consent loads only once its category is
+ *     granted; while a banner asks, Uplink marks Google's tags so too. This
+ *     file also sends Google the consent update. An unknown consent adapter
+ *     means "not granted".
  *   • A visitor the banner does not ask (Uplink → Integrations → Who is asked)
  *     is told instead: a small notice names the purposes and companies, links
  *     Cookie settings, and its Close records nothing. It shows again when the
