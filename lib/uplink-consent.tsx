@@ -749,6 +749,14 @@ const BAR_STYLE =
 // Policy links, centred under the banner at every width, as on phones.
 const LINKS_STYLE = '#cc-main .cm__link-group{justify-content:center}';
 
+// While a bottom banner is open, the page gets room under it, so whatever the
+// keyboard reaches scrolls clear of the banner (WCAG 2.2 Focus Not Obscured)
+// and the footer's Privacy and Terms links can be read before choosing.
+// CookieConsent sets show--consent on <html> only while the banner shows.
+const ROOM_STYLE =
+  'html.show--consent{scroll-padding-bottom:9rem}' +
+  'html.show--consent body{padding-bottom:9rem}';
+
 const PHONE_STYLE =
   '@media screen and (max-width:640px){' +
   '#cc-main .cm .cm__body{gap:0!important;padding:0!important}' +
@@ -897,6 +905,7 @@ function uplinkAdapter(banner: UplinkBanner): Adapter {
           bannerColourStyle(banner) +
           (banner.position === 'bottom-bar' ? BAR_STYLE : '') +
           LINKS_STYLE +
+          (banner.position === 'center' ? '' : ROOM_STYLE) +
           PHONE_STYLE;
         if (!document.getElementById(style.id)) document.head.appendChild(style);
         if (banner.theme === 'dark') document.documentElement.classList.add('cc--darkmode');

@@ -11,6 +11,8 @@ import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
  * fields are never shown: each is filled from the page's `values`, the URL
  * (?<param or key>=) or its default. When Uplink answers with a redirect_url
  * (the form sends people on, e.g. to a payment link), the browser goes there.
+ * Sent before this script has loaded, or without it, the form still POSTs to
+ * the same route as a plain form, so answers never end up in the page address.
  */
 
 export interface UplinkFormField {
@@ -125,6 +127,16 @@ export function UplinkFormClient({
   const [message, setMessage] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [goingTo, setGoingTo] = useState<string | null>(null);
+  const alert = useRef<HTMLSpanElement>(null);
+
+  // On a phone the Send button can sit at the bottom of the screen, with the reason just below it, out of sight.
+  useEffect(() => {
+    if (status !== 'error') return;
+    const firstBad = Object.keys(errors).length ? root.current?.querySelector('[aria-invalid=true]') : null;
+    // Centred, so a cookie banner along the bottom never covers it; no glide for people who asked for less motion.
+    const still = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    (firstBad ?? alert.current)?.scrollIntoView?.({ block: 'center', behavior: still ? 'auto' : 'smooth' });
+  }, [status, errors]);
 
   useEffect(() => {
     opened.current = Date.now();
@@ -225,9 +237,22 @@ export function UplinkFormClient({
         className={['uplink-form', className].filter(Boolean).join(' ')}
         aria-label={form.name}
         data-uplink-form={form.key}
+        method="post"
+        action={ENDPOINT}
         onSubmit={onSubmit}
         onInput={onInput}
       >
+        {/* Only for a form sent before the script loads: the script sends the same itself. */}
+        <input type="hidden" name="uplink_form" value={form.key} />
+        {form.fields.map((field) =>
+          field.type === 'hidden' && !field.reference ? (
+            <span key={field.key} hidden>
+              <input type="hidden" name={field.key} value={(pageValues?.[field.key] || field.value || '').slice(0, 200)} />
+              {/* Without the script, the route reads this link parameter from the page instead. */}
+              {pageValues?.[field.key] ? null : <input type="hidden" name={'uplink_param_' + field.key} value={field.param || field.key} />}
+            </span>
+          ) : null,
+        )}
         {form.fields.map((field) => {
           if (field.type === 'hidden') return null;
           const fieldId = `${id}-${field.key}`;
@@ -310,7 +335,7 @@ export function UplinkFormClient({
           <button type="submit" disabled={status === 'sending'}>
             {status === 'sending' ? 'Sending…' : (form.submit_label ?? 'Send')}
           </button>
-          <span className="uplink-form-error" role="alert" aria-live="polite">
+          <span ref={alert} className="uplink-form-error" role="alert" aria-live="polite">
             {status === 'error' ? message : null}
           </span>
         </div>
