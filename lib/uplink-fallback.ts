@@ -481,7 +481,10 @@ function answerSchemas(snapshot: BackupSnapshot, params?: Record<string, SearchP
   const slug = param(params, 'slug');
   const schemas = [...snapshot.schemas].sort((a, b) => (a.title < b.title ? -1 : a.title > b.title ? 1 : 0));
   if (slug === null) return { kind: 'ok', body: { data: schemas } };
-  const match = schemas.find((schema) => schema.slug === slug);
+  // v1: an old slug finds the list, which answers under its current slug (the list's previous_slugs, in content).
+  const formerly = () =>
+    snapshot.content.find((item) => item.type === 'list' && (item.previous_slugs ?? []).includes(slug))?.id;
+  const match = schemas.find((schema) => schema.slug === slug) ?? schemas.find((schema) => schema.id === formerly());
   return match ? { kind: 'ok', body: { data: match } } : { kind: 'not-found' };
 }
 
