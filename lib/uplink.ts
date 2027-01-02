@@ -58,6 +58,9 @@ export interface ContentItem {
  *
  *   config     UPLINK_HOST / UPLINK_API_KEY are wrong or missing (3xx, 401, 403).
  *              Nothing will fix itself — fail the build rather than hide sections.
+ *              While a new version is built from Uplink itself (not another UPLINK_HOST),
+ *              also anything below that means Uplink is away (code uplink_away), so it
+ *              never goes live empty.
  *   not_found  404: the thing asked for does not exist or is not published.
  *   offline    423: someone switched this client's delivery Offline in Uplink to
  *              test the site's fallbacks. Render the fallback.
@@ -109,6 +112,55 @@ function kindForStatus(status: number): UplinkErrorKind {
   if (status === 404) return 'not_found';
   if (status === 423) return 'offline';
   return 'server';
+}
+
+/** Uplink's own address. UPLINK_HOST only overrides it (a preview or local Uplink). */
+const UPLINK_ORIGIN = 'https://www.uplinkcms.com';
+
+function isJson(response: Response): boolean {
+  return (response.headers.get('content-type') ?? '').includes('json');
+}
+
+/**
+ * True when somebody else answers at Uplink's own address. Uplink answers in
+ * JSON under /api/v1, also when it says no. Any other answer there comes from
+ * its host (an unpaid bill 402, a deleted project 404 or 410, a firewall that
+ * turns servers away 403) or from whoever has the address now (a page, a
+ * redirect). To a site that is the same as no answer at all: use the backup.
+ * An error (5xx) already does.
+ */
+export function isUplinkGone(url: URL, response: Response): boolean {
+  return url.origin === UPLINK_ORIGIN && response.status < 500 && !isJson(response);
+}
+
+/**
+ * How long to wait for Uplink. It almost always answers within a second; when
+ * it hangs instead of failing, the site falls back (or fails loudly) instead
+ * of waiting with it. After one wait runs out, the next half minute waits only
+ * a second, so the backup answers quickly. Server only: in a browser (a live
+ * preview) the visitor's own browser decides.
+ */
+const UPLINK_TIMEOUT_MS = 10_000;
+const UPLINK_HURRY_MS = 1_000;
+const UPLINK_HURRY_FOR_MS = 30_000;
+let hurryUntil = 0;
+
+function uplinkSignal(given: AbortSignal | null | undefined): AbortSignal | undefined {
+  if (given) return given;
+  if (typeof window !== 'undefined' || typeof AbortSignal.timeout !== 'function') return undefined;
+  return AbortSignal.timeout(Date.now() < hurryUntil ? UPLINK_HURRY_MS : UPLINK_TIMEOUT_MS);
+}
+
+/** No answer, one that took too long, or one that stopped halfway. */
+function unreachable(url: URL, cause: unknown): UplinkError {
+  const timedOut = cause instanceof Error && cause.name === 'TimeoutError';
+  if (timedOut) hurryUntil = Date.now() + UPLINK_HURRY_FOR_MS;
+  return new UplinkError(
+    (timedOut ? 'Uplink at ' + url.origin + ' did not answer in time' : 'Could not reach Uplink at ' + url.origin) +
+      ': ' + (cause instanceof Error ? cause.message : String(cause)),
+    'network',
+    0,
+  );
 }
 
 export interface UplinkRequestOptions extends RequestInit {
@@ -182,10 +234,37 @@ function uplinkCacheTags(
   return tags;
 }
 
-export async function getUplinkJson<T>(
-  pathname: string,
-  options: UplinkRequestOptions = {}
-): Promise<T> {
+/** While Next builds a new version of the site. */
+const BUILDING = process.env.NEXT_PHASE === 'phase-production-build';
+const NO_BACKUP =
+  'Uplink is away, and this site has no backup to build from. A new version would go live without its content, ' +
+  'so the build stops here. The version that is live stays up. Build again when Uplink is back.';
+
+export async function getUplinkJson<T>(pathname: string, options: UplinkRequestOptions = {}): Promise<T> {
+  try {
+    return await ask<T>(pathname, options);
+  } catch (error) {
+    // Uplink is away. A page that is online can do without a section for a while. A new version would go
+    // live without its content, and the build would say all is well. So this stops it, unless
+    // lib/uplink-backup.ts, which knows the code, has the answer in the backup.
+    // Only Uplink itself can be away. Another UPLINK_HOST (a local or preview Uplink, a CI run with nothing to reach)
+    // builds as before, with the sections left out: a first build must go through before Uplink can be reached.
+    const away = error instanceof UplinkError && (error.kind === 'network' || error.status >= 500) && readsUplink();
+    if (!BUILDING || !away) throw error;
+    throw Object.assign(new UplinkError(NO_BACKUP + ' (' + error.message + ')', 'config', error.status, 'uplink_away'), { cause: error });
+  }
+}
+
+/** Whether this site reads Uplink itself, not a local or preview Uplink set in UPLINK_HOST. */
+function readsUplink(): boolean {
+  try {
+    return new URL(process.env.UPLINK_HOST || UPLINK_ORIGIN).origin === UPLINK_ORIGIN;
+  } catch {
+    return false;
+  }
+}
+
+async function ask<T>(pathname: string, options: UplinkRequestOptions): Promise<T> {
   // Uplink's address is built in; UPLINK_HOST only overrides it (a preview or local Uplink).
   const host = process.env.UPLINK_HOST || 'https://www.uplinkcms.com';
   const apiKey = getRequiredEnv('UPLINK_API_KEY', process.env.UPLINK_API_KEY);
@@ -227,6 +306,7 @@ export async function getUplinkJson<T>(
   try {
     response = await fetch(url, {
       ...init,
+      signal: uplinkSignal(init.signal),
       headers: mergedHeaders,
       next: mergedNext,
       // Never follow a redirect. When one crosses origins (http -> https, or
@@ -236,8 +316,14 @@ export async function getUplinkJson<T>(
       redirect: 'manual',
     });
   } catch (cause) {
+    throw unreachable(url, cause);
+  }
+
+  if (isUplinkGone(url, response)) {
+    void response.body?.cancel()?.catch(() => undefined);
+    const reason = response.headers.get('x-vercel-error') ?? response.headers.get('location');
     throw new UplinkError(
-      'Could not reach Uplink at ' + url.origin + ': ' + (cause instanceof Error ? cause.message : String(cause)),
+      'Something other than Uplink answers at ' + url.origin + ' (' + response.status + (reason ? ', ' + reason : '') + ')',
       'network',
       0,
     );
@@ -253,6 +339,17 @@ export async function getUplinkJson<T>(
             ' — following the redirect would drop the API key.'
         : 'UPLINK_HOST (' + url.origin + ') answered with a redirect. Set it to the exact host ' +
             'shown next to the API key in Uplink (e.g. https://www.uplinkcms.com).',
+      'config',
+      response.status,
+    );
+  }
+
+  // An address somebody set that is not Uplink: a page, or "not found" from another server. Loud, never an empty site.
+  if (!isJson(response) && (response.ok || response.status === 404)) {
+    void response.body?.cancel()?.catch(() => undefined);
+    throw new UplinkError(
+      'UPLINK_HOST (' + url.origin + ') answers, but it is not Uplink. Set it to the exact host shown next to the ' +
+        'API key in Uplink, or take it out.',
       'config',
       response.status,
     );
@@ -277,5 +374,10 @@ export async function getUplinkJson<T>(
     );
   }
 
-  return response.json() as Promise<T>;
+  try {
+    return (await response.json()) as T;
+  } catch (cause) {
+    // A whole answer that is not JSON is a mistake to see. One that stops halfway is the same as no answer.
+    throw cause instanceof SyntaxError ? cause : unreachable(url, cause);
+  }
 }

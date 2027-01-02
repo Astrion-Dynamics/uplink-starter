@@ -128,14 +128,18 @@ export function UplinkFormClient({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [goingTo, setGoingTo] = useState<string | null>(null);
   const alert = useRef<HTMLSpanElement>(null);
+  const thanks = useRef<HTMLDivElement>(null);
 
   // On a phone the Send button can sit at the bottom of the screen, with the reason just below it, out of sight.
+  // Once the form is sent it is gone, and the thank-you stands where it began: above the screen. It takes the Send
+  // button's place for the keyboard too, and a screen reader reads it out.
   useEffect(() => {
-    if (status !== 'error') return;
+    if (status !== 'error' && status !== 'sent') return;
     const firstBad = Object.keys(errors).length ? root.current?.querySelector('[aria-invalid=true]') : null;
+    thanks.current?.focus({ preventScroll: true });
     // Centred, so a cookie banner along the bottom never covers it; no glide for people who asked for less motion.
     const still = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    (firstBad ?? alert.current)?.scrollIntoView?.({ block: 'center', behavior: still ? 'auto' : 'smooth' });
+    (thanks.current ?? firstBad ?? alert.current)?.scrollIntoView?.({ block: 'center', behavior: still ? 'auto' : 'smooth' });
   }, [status, errors]);
 
   useEffect(() => {
@@ -216,7 +220,7 @@ export function UplinkFormClient({
     return (
       <>
         {style}
-        <div className={['uplink-form-sent', className].filter(Boolean).join(' ')} role="status" data-uplink-form={form.key}>
+        <div ref={thanks} tabIndex={-1} className={['uplink-form-sent', className].filter(Boolean).join(' ')} role="status" data-uplink-form={form.key}>
           {form.success_message ?? (goingTo ? 'Thank you. Taking you to the next step…' : 'Thank you. Your message has been sent.')}
           {goingTo ? (
             <>

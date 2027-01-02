@@ -122,7 +122,8 @@ function answerPlain(response: Response, back: string): Promise<Response> {
     .json()
     .catch(() => ({}))
     .then((body: { ok?: unknown; error?: unknown; fields?: unknown; redirect_url?: unknown }) => {
-      if (response.ok) {
+      // Sent only when Uplink says so. A page that answers 200 in its place took the message to nobody.
+      if (response.ok && body.ok === true) {
         const next = typeof body.redirect_url === 'string' && body.redirect_url.startsWith('https://') ? body.redirect_url : null;
         // A 303 either way, so reloading the thank-you page never sends the message again.
         const thanks = '/api/uplink-forms?sent=1&back=' + encodeURIComponent(back);
@@ -130,7 +131,7 @@ function answerPlain(response: Response, back: string): Promise<Response> {
       }
       const fields = typeof body.fields === 'object' && body.fields !== null ? Object.values(body.fields).filter((v) => typeof v === 'string') : [];
       const error = typeof body.error === 'string' ? body.error : 'Your message could not be sent. Please try again.';
-      return plainPage(response.status, 'Your message was not sent', [error, ...(fields as string[]), GO_BACK], null);
+      return plainPage(response.status < 400 ? 502 : response.status, 'Your message was not sent', [error, ...(fields as string[]), GO_BACK], null);
     });
 }
 
@@ -213,7 +214,8 @@ export async function POST(request: Request) {
       fields?: unknown;
       redirect_url?: unknown;
     };
-    if (response.ok) {
+    // Sent only when Uplink says so. A page that answers 200 in its place took the message to nobody.
+    if (response.ok && answer.ok === true) {
       // Where the form sends the visitor on to (a payment link), as Uplink worked it out: https only.
       const next = typeof answer.redirect_url === 'string' && answer.redirect_url.startsWith('https://') ? answer.redirect_url : null;
       return Response.json(next ? { ok: true, redirect_url: next } : { ok: true }, { headers: NO_STORE });

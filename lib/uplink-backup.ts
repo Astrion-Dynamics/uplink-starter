@@ -89,7 +89,7 @@ export function loadUplinkBackup(): Promise<BackupSnapshot | null> {
 /** Only the failures that can mean "Uplink is unavailable" — see shouldServeBackup. */
 function liveFailure(error: unknown): LiveFailure | null {
   if (!(error instanceof UplinkError)) return null;
-  if (error.kind === 'network') return { kind: 'network' };
+  if (error.kind === 'network' || error.code === 'uplink_away') return { kind: 'network' };
   if (error.status > 0) return { kind: 'http', status: error.status, code: error.code };
   return null;
 }
@@ -118,12 +118,20 @@ export async function getUplinkJsonWithSource<T>(
     if (answer.kind === 'not-found') {
       throw new UplinkError('Not found in the Uplink backup: ' + pathname, 'not_found', 404, 'not_found');
     }
-    if (answer.kind !== 'ok') throw error;
+    // Not in the backup (a form, the reviews): that part is left out. It does not stop a new version.
+    if (answer.kind !== 'ok') {
+      throw error instanceof UplinkError && error.code === 'uplink_away'
+        ? new UplinkError('Uplink is away, and the backup does not hold ' + pathname, 'network', 0)
+        : error;
+    }
 
     if (!warned) {
       warned = true;
+      // While a new version is built, the reader says that there is no backup and that the build stops. Here it is and it
+      // doesn't, so only the reason underneath belongs in the log.
+      const reason = error instanceof UplinkError && error.code === 'uplink_away' ? (error as { cause?: unknown }).cause : error;
       console.warn(
-        '[uplink] ' + (error instanceof Error ? error.message : 'Uplink unavailable') +
+        '[uplink] ' + (reason instanceof Error ? reason.message : 'Uplink unavailable') +
           ' — serving the repository backup (data as of ' + snapshot.manifest.dataAsOf + ').'
       );
     }

@@ -88,7 +88,7 @@ export async function GET() {
     return notFound();
   }
   if (res.status !== 200) {
-    await res.body?.cancel();
+    void res.body?.cancel()?.catch(() => undefined); // never awaited: it can wait forever in a Next.js route
     return notFound();
   }
 

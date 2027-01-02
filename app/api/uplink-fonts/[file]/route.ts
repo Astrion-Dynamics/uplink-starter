@@ -29,16 +29,30 @@ export async function GET(request: Request, { params }: { params: Promise<{ file
   const bypass = process.env.UPLINK_PROTECTION_BYPASS;
   if (bypass) headers.set('x-vercel-protection-bypass', bypass);
 
+  // An Uplink that never answers must not hold the text: after 10 s the backup's copy is sent. The wait ends when
+  // it starts to answer, because the signal reaches the body too: a font on a slow phone may take longer.
+  const wait = new AbortController();
+  const timer = setTimeout(() => wait.abort(), 10_000);
   let res: Response | null = null;
   try {
     // A redirect would drop the key on the way (see lib/uplink.ts), so none is followed.
-    res = await fetch(new URL('/api/v1/theme/fonts/' + file, host), { headers, redirect: 'manual', cache: 'no-store' });
+    res = await fetch(new URL('/api/v1/theme/fonts/' + file, host), {
+      headers,
+      redirect: 'manual',
+      cache: 'no-store',
+      signal: wait.signal,
+    });
   } catch {
     res = null;
+  } finally {
+    clearTimeout(timer);
   }
 
-  if (!res || res.status !== 200 || !res.body) {
-    await res?.body?.cancel();
+  // A font, and nothing else: what is sent from here is kept for a year. A parked address's page is not a font.
+  const isFont = /^font\//.test(res?.headers.get('content-type') ?? '');
+  if (!res || res.status !== 200 || !isFont || !res.body) {
+    // Never awaited: in a route, Next.js hands out half of a shared body, and cancelling it waits for the other half.
+    void res?.body?.cancel()?.catch(() => undefined);
     // The repository backup's copy, when there is one (a 404 there otherwise). Never cached.
     return new Response(null, {
       status: 307,

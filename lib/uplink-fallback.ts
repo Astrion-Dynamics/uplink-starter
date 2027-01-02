@@ -834,6 +834,26 @@ export interface FallbackRequest {
   searchParams?: Record<string, SearchParamValue>;
 }
 
+/** Uplink's own address. A site's UPLINK_HOST only overrides it (a preview or local Uplink). */
+const UPLINK_ORIGIN = 'https://www.uplinkcms.com';
+
+/**
+ * True when somebody else answered at Uplink's own address: Uplink answers in
+ * JSON under /api/v1, also when it says no, so a page, a redirect or a bare
+ * 402/403/404/410 there came from its host (an unpaid bill, a deleted project,
+ * a firewall turning servers away) or from whoever has the address now. That
+ * is the same as no answer at all. At any other address it stays a mistake.
+ */
+export function isUplinkGone(response: Pick<Response, 'url' | 'status' | 'headers'>): boolean {
+  let origin: string | null = null;
+  try {
+    origin = response.url ? new URL(response.url).origin : null;
+  } catch {
+    origin = null;
+  }
+  return origin === UPLINK_ORIGIN && response.status < 500 && !(response.headers.get('content-type') ?? '').includes('json');
+}
+
 function isTimeout(error: unknown): boolean {
   const name = (error as { name?: unknown } | null)?.name;
   return name === 'TimeoutError' || name === 'AbortError';
@@ -867,6 +887,10 @@ export async function fetchWithBackupFallback<T>(
 
   try {
     const response = await live();
+    if (isUplinkGone(response)) {
+      void response.body?.cancel()?.catch(() => undefined);
+      throw Object.assign(new Error(`Something other than Uplink answered (${response.status})`), { name: 'UplinkGone' });
+    }
     if (response.ok) {
       try {
         return { body: (await response.json()) as T, source: 'live', dataAsOf: null };
